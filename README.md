@@ -25,30 +25,32 @@ python -m streamlit run app.py
 
 ## Choose a provider
 
-Open the sidebar and select **AI answers → LLM provider**. Each cloud provider works with its own key and **Automatic** embeddings. Model access and rates depend on your account. Check the provider's dashboard before use.
+Open the sidebar and select **Model provider**. Each cloud provider works with its own key and automatically selected chat and embedding models. Model access and rates depend on your account. Check the provider's dashboard before use.
 
 | Provider | Default chat model | Automatic embeddings | Setup |
 | --- | --- | --- | --- |
 | Gemini | gemini-3.6-flash | gemini-embedding-2 | [Google AI Studio](https://aistudio.google.com/apikey) |
-| Groq | llama-3.3-70b-versatile | Local BGE Base English v1.5 | [Groq Console](https://console.groq.com/keys) |
+| Groq | openai/gpt-oss-20b | Local BGE Base English v1.5 | [Groq Console](https://console.groq.com/keys) |
 | OpenAI | gpt-5.4-mini | text-embedding-3-small | [OpenAI Platform](https://platform.openai.com/api-keys) |
 | Ollama | llama3.2:3b | nomic-embed-text | Optional local service |
 
-1. Select **Gemini** or **OpenAI** for cloud-only inference with no model weight downloads. Paste your key into the masked field and press Enter. Edit the cloud model ID if another chat-completions model is available to your account.
+1. Select **Gemini** or **OpenAI** for cloud-only inference with no model weight downloads. Paste your key into the masked field and press Enter. The application selects the models automatically.
 2. Choose **Try example PDF** or **Browse files**. Inspect the extracted text. Selecting a file only parses it locally.
 3. Click **Index document**. Cloud embeddings send extracted passages to the selected embedding provider. The Gemini path sends one request per chunk, so start small.
 4. Ask “When does Jaipur open?” The fictional example says October on page 3. Expand the numbered passages to check the answer.
-5. The inspector displays the latest successful run. Compare Top K of 1 and 3. Chat questions are independent. Review citations because generated answers can be incorrect.
+5. The inspector displays the latest successful run. Compare Retrieved chunks of 1 and 3. Chat questions are independent. Review citations because generated answers can be incorrect.
 
-**Try without a key:** choose File search, upload a document and search for a keyword such as Jaipur. This reads one file locally and ranks matching passages by distinct word overlap. It does not call an API.
+**Try without a key:** choose File search (no API) in the provider menu, upload a document and search for a keyword such as Jaipur. This reads one file locally and ranks matching passages by distinct word overlap. It does not call an API.
 
-## Switching without re-indexing
+## Switching providers
 
-Each embedding model has its own Qdrant collection. If Automatic selects a different embedding model, the document list changes. Switch back to recover that index or index the file in the new collection. Removing a document deletes only the active index copy. Clearing chat or closing the upload retains indexed passages.
+Each provider uses a compatible embedding model and its own Qdrant collection. Switching providers changes the active document list. Index the file once per provider, then switch back to reuse its existing index. Removing a document deletes only its active collection copy. Clearing the chat or closing an upload retains indexed passages.
 
-To compare chat models on the same evidence, set **Embeddings → Local** before indexing. FastEmbed downloads BAAI/bge-base-en-v1.5 on first use. Leave Local selected and change only the LLM provider. This option is optimized for English. Alternatively, pin Gemini or OpenAI embeddings and supply the second key when prompted. The app routes each key to that provider's fixed endpoint. Changing provider, model or embedder resets the displayed chat.
+Groq automatically uses local BAAI/bge-base-en-v1.5 via FastEmbed. This model downloads on first use and is optimized for English. Gemini and OpenAI use cloud embeddings through the same API key. The selected models appear in the run inspector.
 
-For fully local inference, install [Ollama](https://ollama.com/download), start the service, run `ollama pull llama3.2:3b` and `ollama pull nomic-embed-text`, and select Ollama with Automatic embeddings. To reuse an earlier Strata Nomic index, point STRATA_DATA to its data folder while the old app is stopped.
+For fully local inference, start [Ollama](https://ollama.com/download), run `ollama pull llama3.2:3b` and `ollama pull nomic-embed-text`, and select Ollama. To reuse an earlier Strata index, point STRATA_DATA to its data folder while the old app is stopped.
+
+Maintainers can update supported chat model defaults in `providers.py` if a provider retires a model. Embedding model changes must use a new collection to prevent mixing incompatible vectors.
 
 ## Keys and privacy
 
@@ -78,7 +80,7 @@ flowchart TD
 ```
 
 - Up to 1,000 characters per chunk with approximately 140 characters of overlap. New PDF pages start separate chunks. Exact duplicates are rejected within an index. Embeddings use 768 dimensions.
-- Chunks created is the active collection size. Retrieved counts the passages sent to the chat model. Top K ranges from 1 to 8. Cosine similarity is not a confidence score.
+- Chunks created is the active collection size. Retrieved counts the passages sent to the chat model. Retrieved chunks ranges from 1 to 8. Cosine similarity is not a confidence score.
 - Input, output and total reflect the latest successful chat API response. If the total is absent, the app adds input and output when both are available. A dash means unavailable. Embedding usage and cost are excluded. Elapsed time includes embedding the query, retrieval and generation.
 - Configuration includes STRATA_DATA, STRATA_LLM for Ollama and OLLAMA_URL (default http://127.0.0.1:11434).
 
@@ -86,10 +88,11 @@ flowchart TD
 
 | Symptom | Check |
 | --- | --- |
-| No AI prompt | Check the active collection, model ID and required keys. Index the selected document. |
-| 400, 401, 403 or 404 | Confirm the provider, API key, endpoint-compatible model ID and account access. |
+| No AI prompt | Check the active collection and required API key. Index the selected document. |
+| Groq 404 on old Llama 3.3 model | Use the updated app with its automatic openai/gpt-oss-20b default. The previous Llama model was retired. |
+| 400, 401, 403 or 404 | Confirm the provider, API key and account access. Maintainers should check the configured model if it is retired. |
 | 429 | Check quota, usage limits and billing. Retry later with a smaller document. |
-| Local model download fails | Check network access or select cloud embeddings. |
+| Local model download fails | Check network access or select Gemini or OpenAI. |
 | No readable text | Use OCR on scans and export encrypted files as unlocked PDFs. Only extractable pages are indexed. |
 | File rejected | Maximum 10 MB, 250 PDF pages and 500 chunks per file. Text files must use UTF-8. |
 | Database locked | Close other processes using the same Qdrant directory. |

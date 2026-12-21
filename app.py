@@ -86,73 +86,38 @@ with st.sidebar:
     st.markdown(
         '<div class="brand"><span>◈</span> Strata</div>', unsafe_allow_html=True
     )
-    mode = st.radio("Workspace", ["AI answers", "File search"], horizontal=True)
-    ai = mode == "AI answers"
+    provider = st.selectbox("Model provider", [*providers.MODELS, "File search (no API)"])
+    ai = provider != "File search (no API)"
     if ai:
-        provider = st.selectbox("LLM provider", list(providers.MODELS))
-        mode_key = "model_" + provider
-        model = providers.MODELS[provider]
-        key = ""
-        if provider != "Ollama":
-            key = credential(provider)
-            model = st.text_input("Model ID", value=model, key=mode_key).strip()
-        choice = st.selectbox(
-            "Embeddings",
-            ["Automatic", "Local", "Gemini", "OpenAI", "Ollama"],
-            help="Automatic uses the selected provider, or local BGE for Groq. Keep one embedder selected to reuse the same index.",
-        )
-        source = (
-            ("Local" if provider == "Groq" else provider)
-            if choice == "Automatic"
-            else choice
-        )
-        other = (
-            credential(source)
-            if source != provider and source in providers.BASE
-            else ""
-        )
-        cfg = providers.Config(provider, model, source, key, other)
-        embed_ready = source not in providers.BASE or bool(
-            key if source == provider else other
-        )
-        chat_ready = bool(model and (provider == "Ollama" or key))
-        if "Ollama" in (provider, source):
+        key = credential(provider) if provider != "Ollama" else ""
+        cfg = providers.automatic_config(provider, key)
+        model, source = cfg.model, cfg.embedder
+        embed_ready = bool(key) if source in providers.BASE else True
+        chat_ready = bool(key)
+        if provider == "Ollama":
             missing = rag.missing_models()
-            if source == "Ollama":
-                embed_ready = missing is not None and rag.EMBED not in missing
-            if provider == "Ollama":
-                chat_ready = missing is not None and rag.LLM not in missing
+            embed_ready = missing is not None and rag.EMBED not in missing
+            chat_ready = missing is not None and rag.LLM not in missing
             if missing is None:
-                st.warning("Start Ollama or select a different provider and embedder.")
+                st.warning("Start Ollama or select a cloud provider.")
             else:
                 for m in missing:
-                    if (m == rag.EMBED and source == "Ollama") or (
-                        m == rag.LLM and provider == "Ollama"
-                    ):
-                        st.code("ollama pull " + m, language="bash")
+                    st.code("ollama pull " + m, language="bash")
             st.button("Check connection")
-        st.caption("Index · " + providers.EMBEDDERS[source])
-        if source in providers.BASE:
-            st.caption(
-                f"{source} receives document text for indexing and queries for retrieval."
-            )
-        elif source == "Local":
-            st.caption("Local BGE downloads on first use. No Ollama required.")
-        if provider in providers.BASE:
-            st.caption(
-                f"{provider} receives your question and retrieved passages. API charges may apply."
-            )
-        if not embed_ready or not chat_ready:
-            st.info(
-                "Complete the settings above to ask questions, or try File search without keys."
-            )
-        if ss.get("active") != (provider, model, source):
-            ss.history = []
-            ss.active = (provider, model, source)
+        elif provider == "Groq":
+            st.caption("Your question and matching passages are sent to Groq. A local search model downloads on first use.")
+        else:
+            st.caption(f"Document text and questions are processed by {provider}. API charges may apply.")
+        if not chat_ready or not embed_ready:
+            st.info("Enter your API key to continue." if provider != "Ollama" else "Start Ollama and install the required models.")
     else:
-        st.caption(
-            "Keyword search on one uploaded file. No LLM or model downloads required."
-        )
+        st.caption("Search matching passages in a document without an API key.")
+    if ss.get("active") != provider:
+        ss.history = []
+        ss.pop("last", None)
+        ss.active = provider
+    k = st.slider("Retrieved chunks", 1, 8, 3, help="Maximum number of matching passages to retrieve for each question. A larger number provides more context and may increase token usage.")
+    st.divider()
     upload = st.file_uploader(
         "Upload a document", type=["pdf", "txt", "md"], key=f"upload{ss.revision}"
     )
@@ -190,13 +155,12 @@ with st.sidebar:
             use_container_width=True,
         ):
             try:
-                with st.spinner("Creating embeddings…"):
+                with st.spinner("Preparing document for search…"):
                     rag.ingest(ss.filename, raw, cfg)
-                st.success("Added to Qdrant")
+                st.success("Document ready for questions")
                 ss.history = []
             except rag.DocumentError as exc:
                 st.error(str(exc))
-    k = st.slider("Top K", 1, 8, 3)
     docs = rag.inventory(cfg)["docs"] if ai else []
     if ai:
         st.divider()
@@ -309,7 +273,7 @@ with rail, st.container(border=True):
             f"Input  {i if i is not None else '—'}   ·   Output  {o if o is not None else '—'}"
         )
         if last:
-            st.caption(f"Top K {last['k']} · {last['seconds']} s")
+            st.caption(f"Requested {last['k']} chunks · {last['seconds']} s")
         st.divider()
         st.caption("LANGUAGE MODEL · " + provider)
         st.text(last["llm"] if last else model)

@@ -17,15 +17,15 @@ def main():
     parser.add_argument("--model", help="Optional cloud chat model ID")
     args = parser.parse_args()
     provider = args.provider
-    source = "Local" if provider == "Groq" else provider
     key = ""
     if provider != "Ollama":
         key = os.getenv(provider.upper() + "_API_KEY") or getpass.getpass(
             f"{provider} API key: "
         )
-    cfg = providers.Config(
-        provider, args.model or providers.MODELS[provider], source, key.strip()
-    )
+    cfg = providers.automatic_config(provider, key.strip())
+    if args.model:
+        from dataclasses import replace
+        cfg = replace(cfg, model=args.model)
     with TemporaryDirectory() as tmp:
         db = rag.connect(tmp)
         try:

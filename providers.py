@@ -8,7 +8,7 @@ import httpx
 
 MODELS = {
     "Gemini": "gemini-3.6-flash",
-    "Groq": "llama-3.3-70b-versatile",
+    "Groq": "openai/gpt-oss-20b",
     "OpenAI": "gpt-5.4-mini",
     "Ollama": os.getenv("STRATA_LLM", "llama3.2:3b"),
 }
@@ -50,6 +50,12 @@ class Config:
         return COLLECTIONS[self.embedder]
 
 
+def automatic_config(provider, key=""):
+    """Choose the chat model and its compatible embedder for the selected provider."""
+    source = "Local" if provider == "Groq" else provider
+    return Config(provider, MODELS[provider], source, key)
+
+
 def post(provider, url, key, body, google=False):
     if not key or not key.isascii() or any(ord(c) < 33 or ord(c) > 126 for c in key):
         raise DocumentError(401, f"Enter a valid {provider} API key.")
@@ -75,9 +81,21 @@ def post(provider, url, key, body, google=False):
             401: "Check the API key.",
             402: "Check credits and billing.",
             403: "Check the key and model access.",
-            404: "Check the model ID.",
+            404: "The configured model is unavailable. Check account access or contact the app maintainer.",
             429: "Rate limit or quota reached. Check usage and retry later.",
         }.get(code, "Request failed. Check provider status.")
+        if code == 404 and provider == "Groq":
+            hint = "The configured Groq model may be unavailable. Check your account access or ask the app maintainer to update the default."
+        if code == 429:
+            try:
+                error = exc.response.json().get("error", {})
+                if isinstance(error, dict) and (
+                    error.get("code") in ("insufficient_quota", "credit_balance_exhausted")
+                    or error.get("type") == "insufficient_quota"
+                ):
+                    hint = "API quota or credits exhausted. Check API billing; retrying alone will not help."
+            except (ValueError, AttributeError):
+                pass
         raise DocumentError(code, f"{provider} ({code}) · {hint}") from None
     except (httpx.HTTPError, ValueError, TypeError):
         raise DocumentError(
@@ -87,18 +105,14 @@ def post(provider, url, key, body, google=False):
 
 
 def chat(cfg, messages):
-    data = post(
-        cfg.provider,
-        BASE[cfg.provider] + "/chat/completions",
-        cfg.key,
-        {
-            "model": cfg.model,
-            "messages": messages,
-            (
-                "max_tokens" if cfg.provider == "Gemini" else "max_completion_tokens"
-            ): 2048,
-        },
-    )
+    body = {
+        "model": cfg.model,
+        "messages": messages,
+        ("max_tokens" if cfg.provider == "Gemini" else "max_completion_tokens"): 2048,
+    }
+    if cfg.provider == "Groq" and cfg.model in ("openai/gpt-oss-20b", "openai/gpt-oss-120b"):
+        body["reasoning_effort"] = "low"
+    data = post(cfg.provider, BASE[cfg.provider] + "/chat/completions", cfg.key, body)
     try:
         answer = data["choices"][0]["message"]["content"]
         usage = data.get("usage") or {}
@@ -144,7 +158,7 @@ def embeddings(cfg, texts, task):
         except Exception:  # noqa: BLE001 - normalize model loader and ONNX runtime failures
             raise DocumentError(
                 503,
-                "BGE could not load. Check the first-run download or choose cloud embeddings.",
+                "The local search model could not load. Check your internet connection for the first-run download and try again.",
             ) from None
     key = cfg.key if source == cfg.provider else cfg.embedding_key
     try:

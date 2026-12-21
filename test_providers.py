@@ -66,6 +66,11 @@ class ProviderTests(unittest.TestCase):
             t.selectbox[0].select(provider).run()
             self.assertFalse(t.exception)
             self.assertEqual(t.metric[0].value, "0")
+            self.assertEqual([x.label for x in t.selectbox], ["Model provider"])
+            self.assertEqual([x.label for x in t.text_input], [provider + " API key"])
+            self.assertEqual([x.label for x in t.slider], ["Retrieved chunks"])
+            self.assertEqual(t.text_input[0].proto.type, 1)  # masked password field
+            self.assertEqual(t.slider[0].value, 3)
             self.http.reset_mock()
             t.text_input[0].set_value(provider + "-fixture").run()
             click("Index document")
@@ -73,6 +78,8 @@ class ProviderTests(unittest.TestCase):
             t.chat_input[0].set_value("When does Jaipur open?").run()
             self.assertFalse(t.exception)
             self.assertEqual(t.metric[2].value, "124")
+            self.assertEqual(t.session_state["history"][0][1]["llm"], providers.MODELS[provider])
+            self.assertEqual(len(t.session_state["history"][0][1]["sources"]), 3)
             self.assertEqual(t.session_state["history"][0][1]["sources"][0]["page"], 3)
             for call in self.http.call_args_list:
                 self.assertIn(provider + "-fixture", str(call.kwargs["headers"]))
@@ -84,6 +91,43 @@ class ProviderTests(unittest.TestCase):
         t.selectbox[0].select("Groq").run()
         self.assertEqual(t.metric[0].value, "3")
         self.assertEqual(t.metric[2].value, "—")
+        t.text_input[0].set_value("Groq-fixture").run()
+        t.slider[0].set_value(1).run()
+        t.chat_input[0].set_value("When does Jaipur open?").run()
+        self.assertEqual(t.metric[1].value, "1")
+        self.assertEqual(t.metric[2].value, "124")
+        t.selectbox[0].select("File search (no API)").run()
+        self.assertFalse(t.exception)
+        self.assertFalse(t.text_input)
+        self.http.reset_mock()
+        t.chat_input[0].set_value("Jaipur").run()
+        self.assertEqual(t.metric[1].value, "1")
+        self.http.assert_not_called()
+
+    def test_automatic_config_for_every_provider(self):
+        for name, embedder in {"Gemini": "Gemini", "Groq": "Local", "OpenAI": "OpenAI", "Ollama": "Ollama"}.items():
+            cfg = providers.automatic_config(name, "example")
+            self.assertEqual(cfg.provider, name)
+            self.assertEqual(cfg.model, providers.MODELS[name])
+            self.assertEqual(cfg.embedder, embedder)
+            self.assertEqual(cfg.collection, providers.COLLECTIONS[embedder])
+
+    def test_groq_current_default(self):
+        self.assertEqual(providers.MODELS["Groq"], "openai/gpt-oss-20b")
+        cfg = providers.Config("Groq", providers.MODELS["Groq"], "Local", "fixture")
+        providers.chat(cfg, [])
+        self.assertEqual(self.http.call_args.kwargs["json"]["model"], "openai/gpt-oss-20b")
+        self.assertEqual(self.http.call_args.kwargs["json"]["reasoning_effort"], "low")
+
+    def test_quota_diagnostic(self):
+        self.http.side_effect = None
+        self.http.return_value = httpx.Response(
+            429, request=httpx.Request("POST", "https://example.org"),
+            json={"error": {"code": "insufficient_quota"}}
+        )
+        cfg = providers.Config("OpenAI", "example", "Local", "fixture")
+        with self.assertRaisesRegex(rag.DocumentError, "credits exhausted"):
+            providers.chat(cfg, [])
 
     def test_cross_provider_credentials(self):
         cfg = providers.Config("Groq", "example", "OpenAI", "chat-key", "vector-key")
