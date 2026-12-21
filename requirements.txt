@@ -1,0 +1,5 @@
+streamlit==1.45.1
+httpx==0.28.1
+qdrant-client==1.13.3
+pypdf>=5.4,<7
+fastembed==0.7.3
