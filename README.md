@@ -97,26 +97,3 @@ flowchart TD
 | File rejected | Maximum 10 MB, 250 PDF pages and 500 chunks per file. Text files must use UTF-8. |
 | Database locked | Close other processes using the same Qdrant directory. |
 
-## Tests and live verification
-
-Use the virtual environment's Python. In PowerShell replace `python` with `.\.venv\Scripts\python.exe`.
-
-```bash
-python -m unittest -v
-python check_models.py Gemini
-```
-
-The first command runs offline tests with real Qdrant, Streamlit AppTest and simulated model calls. GitHub Actions runs these on pushes and pull requests. The second command makes live requests with the sample PDF in a temporary index. Choose Gemini, Groq, OpenAI or Ollama. Cloud checks read an environment variable or prompt privately for a key. These checks may incur charges.
-
-## Publish on GitHub
-
-Create an empty repository and replace YOUR_USERNAME. Review staged files before committing.
-
-```bash
-git init -b main
-git add .github .gitignore .streamlit/config.toml README.md requirements.txt app.py providers.py rag.py check_models.py test_providers.py test_rag.py Coffee-brief.pdf
-git status
-git commit -m "Add multi-provider Streamlit RAG with Qdrant and usage metrics"
-git remote add origin https://github.com/YOUR_USERNAME/strata-rag.git
-git push -u origin main
-```
